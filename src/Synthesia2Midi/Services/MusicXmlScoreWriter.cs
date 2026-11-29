@@ -126,6 +126,12 @@ public static class MusicXmlScoreWriter
                 AppendStaffMeasure(xml, staves[staff], staff, measureStart, keyAlter);
             }
 
+            if (measure == measureCount - 1)
+            {
+                // Double barre finale (fine + épaisse) sur la dernière mesure.
+                xml.Append("<barline location=\"right\"><bar-style>light-heavy</bar-style></barline>");
+            }
+
             xml.AppendLine("</measure>");
         }
 
