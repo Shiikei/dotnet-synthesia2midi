@@ -337,6 +337,8 @@ body { margin: 0; font-family: var(--font-sans); font-size: 15px; line-height: 2
 .s2m-page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .s2m-page-title { margin: 0; font: 400 40px/44px var(--font-serif); letter-spacing: -0.01em; color: var(--ink); }
 .s2m-page-title.is-title { font-size: 28px; line-height: 32px; letter-spacing: 0; }
+/* FocusOnNavigate met le focus sur le h1 à chaque chargement (lecteurs d'écran) : pas de contour visible. */
+h1:focus { outline: none; }
 .s2m-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--space-5); align-items: start; }
 /* Colonne gauche : vidéo puis réglages ; colonne droite : panneau « Test du seuil » sur toute la hauteur.
    La 2e rangée est en 1fr : quand le panneau grandit, c'est elle qui absorbe, la vidéo et le bloc Extrait ne bougent pas. */
