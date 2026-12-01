@@ -157,13 +157,13 @@ else
                         <div class="s2m-transport-btns">
                             <button type="button" class="s2m-btn @(_play == "playing" ? "s2m-btn-secondary" : "s2m-btn-primary") s2m-btn-sm"
                                     disabled="@(_play == "playing" || !_scoreReady)" aria-pressed="@(_play == "playing" ? "true" : "false")"
-                                    @onclick="PlayScore">
+                                    title="Lecture (Espace)" @onclick="PlayScore">
                                 <Icon Name="play" Size="18" /><span class="s2m-btn-label">Lecture</span>
                             </button>
-                            <button type="button" class="s2m-btn s2m-btn-secondary s2m-btn-sm" disabled="@(_play != "playing")" @onclick="PauseScore">
+                            <button type="button" class="s2m-btn s2m-btn-secondary s2m-btn-sm" disabled="@(_play != "playing")" title="Pause (Espace)" @onclick="PauseScore">
                                 <Icon Name="pause" Size="18" /><span class="s2m-btn-label">Pause</span>
                             </button>
-                            <button type="button" class="s2m-btn s2m-btn-secondary s2m-btn-sm" disabled="@(_play == "stopped")" @onclick="StopScore">
+                            <button type="button" class="s2m-btn s2m-btn-secondary s2m-btn-sm" disabled="@(_play == "stopped")" title="Stop (Échap)" @onclick="StopScore">
                                 <Icon Name="stop" Size="18" /><span class="s2m-btn-label">Stop</span>
                             </button>
                         </div>
@@ -193,6 +193,23 @@ else
                         </label>
                         <button type="button" class="s2m-btn s2m-btn-secondary s2m-btn-sm" disabled="@(!SpeedEnabled || Math.Abs(_speed - 100) < 0.01)"
                                 @onclick="ResetSpeedAsync">Réinitialiser</button>
+                    </div>
+                    <div class="s2m-transport-loop" role="group" aria-label="Boucle">
+                        @if (_loop is null)
+                        {
+                            <p class="s2m-field-hint">Boucle : Maj+clic sur la mesure de début, puis sur celle de fin. Clavier : Espace lecture/pause, Échap stop, ← → mesure.</p>
+                        }
+                        else if (_loop.EndMeasure is null)
+                        {
+                            <span class="s2m-badge s2m-badge-running">Boucle : début mesure @_loop.StartMeasure</span>
+                            <span class="s2m-field-hint">Maj+clic sur la mesure de fin</span>
+                            <button type="button" class="s2m-btn s2m-btn-secondary s2m-btn-sm" @onclick="ClearLoopAsync">Annuler</button>
+                        }
+                        else
+                        {
+                            <span class="s2m-badge s2m-badge-running">@LoopText</span>
+                            <button type="button" class="s2m-btn s2m-btn-secondary s2m-btn-sm" @onclick="ClearLoopAsync">Retirer la boucle</button>
+                        }
                     </div>
                 </div>
                 <div class="s2m-score-paper">
@@ -267,6 +284,10 @@ else
     private double _duration;
     private CancellationTokenSource? _pollCts;
     private DotNetObjectReference<ConversionDetail>? _selfRef;
+    private LoopInfo? _loop;
+    private string LoopText => _loop is { EndMeasure: int end } && end != _loop.StartMeasure
+        ? $"Boucle : mesures {_loop.StartMeasure} → {end}"
+        : $"Boucle : mesure {_loop?.StartMeasure}";
 
     private sealed record StepView(string Label, string State, string Meta, string? Detail);
     private sealed record DownloadView(string Ext, string Label, string Hint, string? Href, string? Size, string FileName)
@@ -285,6 +306,12 @@ else
     {
         public double Bpm { get; set; }
         public double Duration { get; set; }
+    }
+
+    public sealed class LoopInfo
+    {
+        public int StartMeasure { get; set; }
+        public int? EndMeasure { get; set; }
     }
 
     public sealed class PlayerStatus
@@ -614,6 +641,52 @@ else
         {
             StopPolling();
             _play = "paused";
+        }
+        StateHasChanged();
+    });
+
+    // Boucle A–B choisie par Maj+clic sur la partition (osmd-interop.js).
+    [JSInvokable]
+    public Task OnLoopChanged(LoopInfo? loop) => InvokeAsync(() =>
+    {
+        _loop = loop;
+        StateHasChanged();
+    });
+
+    private async Task ClearLoopAsync()
+    {
+        _loop = null;
+        try
+        {
+            await JS.InvokeVoidAsync("osmdInterop.clearLoop", ScoreContainer);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    // Raccourcis clavier (osmd-interop.js) : Espace = lecture/pause, Échap = stop.
+    [JSInvokable]
+    public Task OnScoreKey(string action) => InvokeAsync(async () =>
+    {
+        if (!_scoreReady)
+        {
+            return;
+        }
+        if (action == "toggle")
+        {
+            if (_play == "playing")
+            {
+                await PauseScore();
+            }
+            else
+            {
+                await PlayScore();
+            }
+        }
+        else if (action == "stop" && _play != "stopped")
+        {
+            await StopScore();
         }
         StateHasChanged();
     });
