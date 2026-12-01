@@ -305,6 +305,7 @@ body { margin: 0; font-family: var(--font-sans); font-size: 15px; line-height: 2
 .s2m-score-title { margin: 0; font: 400 28px/32px var(--font-serif); color: var(--paper-ink); }
 .s2m-score-sub { margin: var(--space-1) 0 0; font: italic 400 15px/20px var(--font-serif); color: var(--paper-muted); }
 .s2m-score-body svg { display: block; width: 100%; height: auto; color: var(--paper-ink); }
+.s2m-seekable svg { cursor: pointer; }
 
 /* ---------- History ---------- */
 .s2m-hlist { list-style: none; margin: 0; padding: 0; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }

@@ -266,6 +266,7 @@ else
     private double _position;
     private double _duration;
     private CancellationTokenSource? _pollCts;
+    private DotNetObjectReference<ConversionDetail>? _selfRef;
 
     private sealed record StepView(string Label, string State, string Meta, string? Detail);
     private sealed record DownloadView(string Ext, string Label, string Hint, string? Href, string? Size, string FileName)
@@ -471,7 +472,8 @@ else
 
         try
         {
-            var info = await JS.InvokeAsync<ScoreInfo?>("osmdInterop.render", ScoreContainer, GetDownloadUrl("musicxml"));
+            _selfRef ??= DotNetObjectReference.Create(this);
+            var info = await JS.InvokeAsync<ScoreInfo?>("osmdInterop.render", ScoreContainer, GetDownloadUrl("musicxml"), _selfRef);
             if (info is null)
             {
                 // Conteneur pas encore dans le DOM : on réessaiera au prochain rendu.
@@ -592,6 +594,30 @@ else
         _position = 0;
     }
 
+    // Clic sur une note de la partition (osmd-interop.js) : pendant la lecture, la musique
+    // repart de cette note ; sinon le curseur s'y place et le lecteur passe en pause.
+    [JSInvokable]
+    public Task OnScoreSeek(PlayerStatus status) => InvokeAsync(() =>
+    {
+        _position = status.Position;
+        if (status.Duration > 0)
+        {
+            _duration = status.Duration;
+        }
+        var state = status.State?.ToUpperInvariant();
+        if (state == "PLAYING")
+        {
+            _play = "playing";
+            StartPolling();
+        }
+        else if (state == "PAUSED")
+        {
+            StopPolling();
+            _play = "paused";
+        }
+        StateHasChanged();
+    });
+
     private void StartPolling()
     {
         StopPolling();
@@ -695,5 +721,6 @@ else
         }
 
         Notifier.ProgressUpdated -= OnProgressAsync;
+        _selfRef?.Dispose();
     }
 }

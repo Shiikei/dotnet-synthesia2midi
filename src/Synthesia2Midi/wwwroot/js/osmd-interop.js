@@ -8,10 +8,14 @@ window.osmdInterop = {
     _baseBpm: {},   // tempo écrit dans la partition
     _wholes: {},    // durée totale en rondes
     _speed: {},     // facteur de vitesse de lecture (1 = tempo écrit)
+    _steps: {},     // instant (en rondes) de chaque pas du curseur de lecture
+    _resuming: {},  // vrai pendant un saut en cours de lecture (pause → reprise)
+    _dotnet: {},    // composant Blazor prévenu après un clic sur la partition
 
     // Rend la partition et renvoie { bpm, timeSignature, duration } pour l'en-tête de la
     // feuille et la barre de transport (null si le conteneur n'existe pas).
-    render: async function (containerId, musicXmlUrl) {
+    // dotnetRef (facultatif) reçoit OnScoreSeek(status) après un clic sur une note.
+    render: async function (containerId, musicXmlUrl, dotnetRef) {
         const container = document.getElementById(containerId);
         if (!container) {
             return null;
@@ -44,6 +48,15 @@ window.osmdInterop = {
         }
         const player = this._players[containerId];
         await player.loadScore(osmd);
+
+        this._steps[containerId] = this._stepTimes(osmd);
+        this._dotnet[containerId] = dotnetRef || null;
+        if (!container.dataset.s2mSeek) {
+            container.dataset.s2mSeek = "1";
+            container.classList.add("s2m-seekable");
+            container.title = "Cliquer sur une note pour lire à partir d'ici";
+            container.addEventListener("click", (ev) => this._onScoreClick(containerId, ev));
+        }
 
         return this._describe(containerId, osmd, player);
     },
@@ -83,6 +96,79 @@ window.osmdInterop = {
         }
     },
 
+    // Instant de chaque pas du curseur, parcouru comme le fait le lecteur (un pas = un
+    // cursor.next()). Sert à retrouver le pas qui correspond à la note cliquée.
+    _stepTimes: function (osmd) {
+        const times = [];
+        const cursor = osmd.cursor;
+        if (!cursor) {
+            return times;
+        }
+        cursor.reset();
+        while (!cursor.Iterator.EndReached) {
+            const ts = cursor.Iterator.CurrentSourceTimestamp || cursor.Iterator.currentTimeStamp;
+            times.push(ts ? ts.RealValue : 0);
+            cursor.next();
+        }
+        cursor.reset();
+        return times;
+    },
+
+    // Premier pas qui tombe à l'instant cliqué (ou juste après).
+    _stepAt: function (containerId, time) {
+        const times = this._steps[containerId] || [];
+        for (let i = 0; i < times.length; i++) {
+            if (times[i] >= time - 1e-6) {
+                return i;
+            }
+        }
+        return Math.max(0, times.length - 1);
+    },
+
+    // Clic sur la partition : on cherche la note la plus proche (OSMD), son instant, puis le pas.
+    _onScoreClick: function (containerId, ev) {
+        const osmd = this._instances[containerId];
+        const player = this._players[containerId];
+        const sheet = osmd && osmd.GraphicSheet;
+        if (!sheet || !player || !player.ready) {
+            return;
+        }
+        try {
+            const svgPoint = sheet.domToSvg({ x: ev.clientX, y: ev.clientY });
+            const entry = sheet.GetNearestStaffEntry(sheet.svgToOsmd(svgPoint));
+            if (!entry) {
+                return;
+            }
+            this.seek(containerId, this._stepAt(containerId, entry.getAbsoluteTimestamp().RealValue));
+        } catch (e) {
+            console.warn("Clic sur la partition ignoré :", e);
+        }
+    },
+
+    // Saut à un pas. Pendant la lecture, la musique repart de là ; à l'arrêt ou en pause,
+    // le curseur se place seulement (le lecteur passe en pause, Lecture reprend à cet endroit).
+    seek: async function (containerId, step) {
+        const player = this._players[containerId];
+        if (!player || !player.ready) {
+            return;
+        }
+        const wasPlaying = player.state === "PLAYING";
+        this._resuming[containerId] = wasPlaying;
+        try {
+            player.jumpToStep(step);
+            player.cursor.show();
+            if (wasPlaying) {
+                await player.play();
+            }
+        } finally {
+            this._resuming[containerId] = false;
+        }
+        const dotnet = this._dotnet[containerId];
+        if (dotnet) {
+            dotnet.invokeMethodAsync("OnScoreSeek", this.status(containerId)).catch(() => { });
+        }
+    },
+
     status: function (containerId) {
         const player = this._players[containerId];
         if (!player) {
@@ -92,7 +178,7 @@ window.osmdInterop = {
         const current = player.currentIterationStep || 0;
         const duration = this._durations[containerId] || 0;
         return {
-            state: String(player.state || "STOPPED"),
+            state: this._resuming[containerId] ? "PLAYING" : String(player.state || "STOPPED"),
             position: total > 0 ? duration * Math.min(1, current / total) : 0,
             duration: duration,
         };
@@ -160,5 +246,8 @@ window.osmdInterop = {
         delete this._baseBpm[containerId];
         delete this._wholes[containerId];
         delete this._speed[containerId];
+        delete this._steps[containerId];
+        delete this._resuming[containerId];
+        delete this._dotnet[containerId];
     },
 };
