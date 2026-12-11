@@ -361,6 +361,11 @@ window.osmdInterop = {
             return;
         }
         const target = ev.target;
+        // Lecteur de la visualisation MIDI : ses propres touches (Espace, flèches de la
+        // barre de position) ne doivent pas piloter la partition.
+        if (target && target.closest && target.closest("midi-player, midi-visualizer")) {
+            return;
+        }
         const inField = target && target.closest
             && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']");
         if (inField) {
@@ -457,7 +462,27 @@ window.osmdInterop = {
             }
         }
         this._unAhead(containerId, player);
+        // Un seul lecteur à la fois : couper la visualisation MIDI (s2m-viz.js).
+        if (window.s2mViz) {
+            window.s2mViz.stopAll();
+        }
         player.play();
+    },
+
+    // Un autre lecteur de la page démarre (visualisation MIDI) : mettre la partition en
+    // pause et prévenir Blazor pour que le transport l'affiche.
+    pauseAll: function () {
+        Object.keys(this._players).forEach((containerId) => {
+            const player = this._players[containerId];
+            if (!player || player.state !== "PLAYING") {
+                return;
+            }
+            this.pause(containerId);
+            const dotnet = this._dotnet[containerId];
+            if (dotnet) {
+                dotnet.invokeMethodAsync("OnScoreSeek", this.status(containerId)).catch(() => { });
+            }
+        });
     },
 
     pause: function (containerId) {

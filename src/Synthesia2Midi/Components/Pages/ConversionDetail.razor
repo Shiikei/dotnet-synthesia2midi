@@ -147,6 +147,38 @@ else
                 </button>
                 <p class="s2m-field-hint">Télécharge le MIDI et ouvre Online Sequencer dans un nouvel onglet. Là-bas, ouvrez le menu, choisissez « Import MIDI/Sequence File », puis le fichier que vous venez de télécharger.</p>
             </div>
+
+            <section class="s2m-viz" aria-label="Visualisation du MIDI">
+                <div class="s2m-viz-head">
+                    <h2 class="s2m-section-title">Visualisation</h2>
+                    @if (_vizOpen && _vizHands >= 2)
+                    {
+                        <span class="s2m-viz-legend">
+                            <span class="s2m-hand is-right"><i></i><b>Main droite</b></span>
+                            <span class="s2m-hand is-left"><i></i><b>Main gauche</b></span>
+                        </span>
+                    }
+                    <button type="button" class="s2m-btn s2m-btn-secondary s2m-btn-sm" aria-expanded="@(_vizOpen ? "true" : "false")" @onclick="ToggleVizAsync">
+                        <Icon Name="@(_vizOpen ? "x" : "piano")" Size="18" /><span class="s2m-btn-label">@(_vizOpen ? "Masquer" : "Afficher les notes qui tombent")</span>
+                    </button>
+                </div>
+                @if (_vizOpen)
+                {
+                    if (_vizState == "loading")
+                    {
+                        <p class="s2m-field-hint">Chargement du lecteur et des sons de piano…</p>
+                    }
+                    else if (_vizState == "error")
+                    {
+                        <p class="s2m-field-hint">La visualisation n'a pas pu être chargée. Vérifiez la connexion à Internet, puis réessayez.</p>
+                    }
+                    <div id="@VizContainer" class="s2m-viz-stage"></div>
+                }
+                else
+                {
+                    <p class="s2m-field-hint">Le MIDI joué sur un clavier, avec les notes qui tombent comme dans Synthesia. Pratique pour comparer avec la vidéo d'origine.</p>
+                }
+            </section>
         }
 
         @if (_conversion.MusicXmlFilePath is not null)
@@ -245,6 +277,19 @@ else
     [Parameter] public Guid ConversionId { get; set; }
 
     private const string ScoreContainer = "osmd-container";
+    private const string VizContainer = "midi-viz";
+
+    // Visualisation « notes qui tombent » (s2m-viz.js), chargée seulement à la demande.
+    private bool _vizOpen;
+    private bool _vizMountRequested;
+    private string _vizState = "closed"; // closed · loading · ready · error
+    private int _vizHands;
+
+    public sealed class VizInfo
+    {
+        public bool Ok { get; set; }
+        public int Hands { get; set; }
+    }
 
     private static readonly ConversionStatus[] StepOrder =
     {
@@ -546,6 +591,70 @@ else
         {
             await RenderSheetMusicIfReadyAsync();
         }
+
+        // Le conteneur de la visualisation vient d'apparaître : on y monte le lecteur.
+        if (_vizOpen && !_vizMountRequested)
+        {
+            _vizMountRequested = true;
+            await MountVizAsync();
+        }
+    }
+
+    private async Task ToggleVizAsync()
+    {
+        if (_vizOpen)
+        {
+            await DisposeVizAsync();
+            _vizOpen = false;
+            _vizState = "closed";
+            _vizHands = 0;
+            return;
+        }
+        _vizOpen = true;
+        _vizMountRequested = false;
+        _vizState = "loading";
+    }
+
+    private async Task MountVizAsync()
+    {
+        try
+        {
+            var info = await JS.InvokeAsync<VizInfo?>("s2mViz.mount", TimeSpan.FromSeconds(60), VizContainer, GetDownloadUrl("midi"));
+            if (info is null)
+            {
+                _vizMountRequested = false; // conteneur absent : nouvel essai au prochain rendu
+                return;
+            }
+            _vizState = info.Ok ? "ready" : "error";
+            _vizHands = info.Hands;
+        }
+        catch (JSException)
+        {
+            _vizState = "error";
+        }
+        catch (TaskCanceledException)
+        {
+            _vizState = "error";
+        }
+        catch (JSDisconnectedException)
+        {
+            return;
+        }
+        StateHasChanged();
+    }
+
+    private async Task DisposeVizAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("s2mViz.dispose", VizContainer);
+        }
+        catch (JSException)
+        {
+        }
+        catch (JSDisconnectedException)
+        {
+        }
     }
 
     private async Task OnSpeedSliderInput(ChangeEventArgs e)
@@ -791,6 +900,16 @@ else
         }
         catch (Exception)
         {
+        }
+        if (_vizOpen)
+        {
+            try
+            {
+                await DisposeVizAsync();
+            }
+            catch (Exception)
+            {
+            }
         }
 
         Notifier.ProgressUpdated -= OnProgressAsync;
