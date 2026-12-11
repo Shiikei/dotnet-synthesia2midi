@@ -492,12 +492,12 @@ a.s2m-btn-ghost, a.s2m-btn-secondary { color: var(--ink); }
 .s2m-viz-stage midi-player::part(seek-bar) { accent-color: var(--accent); }
 .s2m-viz-stage midi-visualizer { display: block; overflow: hidden; border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--surface-sunken); }
 .s2m-viz-stage .waterfall-visualizer { height: 440px; }
-.s2m-viz-stage .waterfall-notes-container { scrollbar-width: thin; }
+.s2m-viz-stage .waterfall-notes-container { scrollbar-width: thin; will-change: scroll-position; }
 .s2m-viz-stage .waterfall-notes rect.note { fill: var(--hand-right); fill-opacity: .55; rx: 2px; }
 .s2m-viz-stage .waterfall-notes rect.note[data-instrument="1"] { fill: var(--hand-left); }
-.s2m-viz-stage .waterfall-notes rect.note.active { fill-opacity: 1; }
+.s2m-viz-stage .waterfall-notes rect.note.on { fill-opacity: 1; }
 .s2m-viz-stage .waterfall-piano { display: block; }
 .s2m-viz-stage .waterfall-piano rect { stroke: var(--line-strong); stroke-width: 1px; }
-.s2m-viz-stage .waterfall-piano rect.active, .s2m-viz-stage .waterfall-piano rect.active.is-right { fill: var(--hand-right); }
-.s2m-viz-stage .waterfall-piano rect.active.is-left { fill: var(--hand-left); }
+.s2m-viz-stage .waterfall-piano rect.on, .s2m-viz-stage .waterfall-piano rect.on.is-right { fill: var(--hand-right); }
+.s2m-viz-stage .waterfall-piano rect.on.is-left { fill: var(--hand-left); }
 @media (max-width: 640px) { .s2m-viz-stage .waterfall-visualizer { height: 320px; } }
