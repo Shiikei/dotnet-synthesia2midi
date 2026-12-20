@@ -327,10 +327,8 @@ public class KeyboardAnalysisService(ILogger<KeyboardAnalysisService> logger) : 
         var pressed = new bool[keys.Count];
         var frames = rows as IReadOnlyList<PixelRow> ?? rows.ToList();
 
-        // Buffers réutilisés à chaque frame. Important : toute lecture du ReadOnlySpan<byte>
-        // (ref struct, ne peut pas survivre à un `yield return`) doit être terminée avant
-        // le premier `yield return` de cette itération — d'où l'extraction dans une méthode
-        // à part qui ne contient elle-même aucun yield.
+        // Buffers réutilisés à chaque frame (lecture du ReadOnlySpan<byte> isolée dans
+        // ComputeFrameKeyStats).
         var frameLuminosities = new double[keys.Count];
         var frameHues = new double[keys.Count];
         var frameSaturations = new double[keys.Count];
@@ -353,34 +351,89 @@ public class KeyboardAnalysisService(ILogger<KeyboardAnalysisService> logger) : 
         var restLuminosities = RestLuminosities(allLuminosities, frames.Count, keys.Count);
 
         // Passe 2 : machine à états touche par touche.
+        var events = new List<NoteEvent>();
+        var nowPressed = new bool[keys.Count];
         foreach (var frame in frames)
         {
             ComputeFrameKeyStats(frame.Rgb.Span, keys, frameLuminosities, frameHues, frameSaturations);
 
+            var newlyPressed = 0;
             for (var i = 0; i < keys.Count; i++)
             {
-                var isPressedNow = Math.Abs(frameLuminosities[i] - restLuminosities[i]) > threshold;
-                if (isPressedNow == pressed[i])
+                nowPressed[i] = Math.Abs(frameLuminosities[i] - restLuminosities[i]) > threshold;
+                if (nowPressed[i] && !pressed[i])
+                {
+                    newlyPressed++;
+                }
+            }
+
+            // 2026-12-20 : image « flash » (écran de fin, fondu, transition). Trop de touches
+            // s'allument d'un coup pour un vrai accord : l'image est ignorée et l'état des touches
+            // ne change pas, donc les vraies notes en cours gardent leur durée.
+            // Cas Kimetsu : 26 touches blanches allumées sur la dernière image.
+            if (newlyPressed >= FlashNewKeysPerFrame)
+            {
+                continue;
+            }
+
+            for (var i = 0; i < keys.Count; i++)
+            {
+                if (nowPressed[i] == pressed[i])
                 {
                     continue;
                 }
 
-                pressed[i] = isPressedNow;
+                pressed[i] = nowPressed[i];
                 var midiNote = 60 + (i - layout.MiddleCIndex);
 
-                if (isPressedNow)
+                if (nowPressed[i])
                 {
                     // Main attribuée après coup d'après la couleur (HandAssigner) : canal 0 ici.
-                    yield return new NoteEvent(midiNote, frame.TimestampSeconds, true, 80, 0,
-                        frameHues[i], frameSaturations[i]);
+                    events.Add(new NoteEvent(midiNote, frame.TimestampSeconds, true, 80, 0,
+                        frameHues[i], frameSaturations[i]));
                 }
                 else
                 {
-                    yield return new NoteEvent(midiNote, frame.TimestampSeconds, false, 0, 0);
+                    events.Add(new NoteEvent(midiNote, frame.TimestampSeconds, false, 0, 0));
                 }
             }
         }
+
+        // 2026-12-20 : une touche encore enfoncée à la dernière image n'avait jamais de fin de
+        // note (Synthesia la tenait jusqu'à la fin du morceau). Elle est relâchée sur la dernière
+        // image ; une note qui n'a même pas eu le temps de durer (allumée sur cette image) est
+        // retirée.
+        if (frames.Count > 0)
+        {
+            var lastTimestamp = frames[^1].TimestampSeconds;
+            for (var i = 0; i < keys.Count; i++)
+            {
+                if (!pressed[i])
+                {
+                    continue;
+                }
+
+                var midiNote = 60 + (i - layout.MiddleCIndex);
+                var onIndex = events.FindLastIndex(e => e.IsNoteOn && e.MidiNote == midiNote);
+                if (onIndex >= 0 && events[onIndex].TimestampSeconds >= lastTimestamp)
+                {
+                    events.RemoveAt(onIndex);
+                }
+                else
+                {
+                    events.Add(new NoteEvent(midiNote, lastTimestamp, false, 0, 0));
+                }
+            }
+        }
+
+        return events;
     }
+
+    /// <summary>
+    /// Nombre de touches qui s'allument sur une même image au-delà duquel l'image est un
+    /// changement d'écran, pas un accord joué (voir ExtractNoteEvents).
+    /// </summary>
+    internal const int FlashNewKeysPerFrame = 12;
 
     /// <summary>
     /// Référence « touche relâchée » de chaque touche : la médiane de sa luminosité sur toutes
