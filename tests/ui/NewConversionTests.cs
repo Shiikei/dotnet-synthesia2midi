@@ -26,7 +26,6 @@ public sealed class NewConversionTests : TestContext
         Services.AddDbContext<AppDbContext>(o => o.UseSqlite(_connection), ServiceLifetime.Transient);
         Services.AddSingleton<ConversionQueue>();
         Services.AddSingleton<ThresholdPreviewService>();
-        Services.AddSupplyValueFromQueryProvider();
         Db().Database.EnsureCreated();
     }
 
