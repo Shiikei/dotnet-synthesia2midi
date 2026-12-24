@@ -3,6 +3,10 @@ services:
     build: .
     container_name: dotnet-synthesia2midi
     restart: unless-stopped
+    # Plafond validé le 2026-12-24 avec les vidéos les plus lourdes (pic de 782 Mo), sur un CT de 1 Go.
+    # Les deux valeurs égales : pas de swap. Une lecture trop lourde échoue sans gêner le reste du CT.
+    mem_limit: 800m
+    memswap_limit: 800m
     ports:
       - "8080:8080"
       - "8443:8443"
