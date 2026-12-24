@@ -18,7 +18,7 @@ else
     <header class="s2m-detail-head">
         <div class="s2m-page-head">
             <h1 class="s2m-page-title is-title">@_conversion.Title</h1>
-            <StatusBadge Status="_status" />
+            <StatusBadge Status="_status" Refused="Refused" />
         </div>
         <p class="s2m-meta">
             <time datetime="@UiFormat.IsoDate(_conversion.CreatedAt)">@UiFormat.Date(_conversion.CreatedAt)</time>
@@ -88,14 +88,25 @@ else
         </section>
     }
 
-    @if (_status == ConversionStatus.Failed)
+    @if (Refused)
+    {
+        <div class="s2m-alert is-refused" role="alert">
+            <Icon Name="x" Size="20" />
+            <div>
+                <p class="s2m-alert-title">Lecture refusée</p>
+                <p class="s2m-alert-text">@BarsReading.Reason(_conversion.ErrorMessage)</p>
+                <p class="s2m-alert-text">Vous pouvez essayer avec la méthode « Touches ». <a href="nouvelle?depuis=@ConversionId">Refaire avec d'autres réglages</a></p>
+            </div>
+        </div>
+    }
+    else if (_status == ConversionStatus.Failed)
     {
         <div class="s2m-alert" role="alert">
             <Icon Name="alert" Size="20" />
             <div>
                 <p class="s2m-alert-title">La conversion a échoué</p>
                 <p class="s2m-alert-text">@(string.IsNullOrWhiteSpace(_conversion.ErrorMessage) ? "Aucune cause n'a été enregistrée." : _conversion.ErrorMessage)</p>
-                <p class="s2m-alert-text">Relancez-la en ajustant le début, la hauteur du clavier ou le seuil. <a href="nouvelle?depuis=@ConversionId">Refaire avec d'autres réglages</a></p>
+                <p class="s2m-alert-text">@(IsBars ? "Réessayez, ou choisissez la méthode « Touches »." : "Relancez-la en ajustant le début, la hauteur du clavier ou le seuil.") <a href="nouvelle?depuis=@ConversionId">Refaire avec d'autres réglages</a></p>
             </div>
         </div>
     }
@@ -136,6 +147,30 @@ else
                 }
             }
         </div>
+
+        @if (IsBars)
+        {
+            <section class="s2m-report" aria-label="Contrôle de la lecture">
+                <h2 class="s2m-section-title">Contrôle de la lecture</h2>
+                @if (_barsReport is null)
+                {
+                    <p class="s2m-field-hint">Rapport indisponible : les alertes de cette lecture ne peuvent plus être affichées. Le MIDI reste téléchargeable.</p>
+                }
+                else if (_barsReport.Alerts.Count == 0)
+                {
+                    <p class="s2m-report-ok"><Icon Name="check" Size="16" /><span>Aucune alerte pendant la lecture.</span></p>
+                }
+                else
+                {
+                    <ul class="s2m-report-list">
+                        @foreach (var alert in _barsReport.Alerts)
+                        {
+                            <li>@BarsText.Alert(alert)</li>
+                        }
+                    </ul>
+                }
+            </section>
+        }
 
         @if (_conversion.MidiFilePath is not null)
         {
@@ -366,6 +401,29 @@ else
         public double Duration { get; set; }
     }
 
+    // Moteur « Barres » : refus enregistré comme un échec, et rapport de lecture gardé avec la conversion.
+    private bool Refused => _status == ConversionStatus.Failed && BarsReading.IsRefusal(_conversion?.ErrorMessage);
+    private bool IsBars => Settings?.Engine == ReadingEngine.Bars;
+    private BarsReport? _barsReport;
+
+    private ConversionSettings? Settings
+    {
+        get
+        {
+            try
+            {
+                return System.Text.Json.JsonSerializer.Deserialize<ConversionSettings>(_conversion?.SettingsJson ?? "{}");
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+        }
+    }
+
+    private void LoadBarsReport() =>
+        _barsReport = _status == ConversionStatus.Completed && IsBars ? BarsReport.TryLoad(BarsReport.PathFor(ConversionId)) : null;
+
     private int CurrentStepIndex => _status == ConversionStatus.Failed
         ? (_failedAt is ConversionStatus f ? Array.IndexOf(StepOrder, f) : -1)
         : Array.IndexOf(StepOrder, _status);
@@ -403,7 +461,7 @@ else
                 var meta = state switch
                 {
                     "running" => UiFormat.Percent(_percent),
-                    "failed" => "Échec",
+                    "failed" => Refused ? "Refus" : "Échec",
                     _ => string.Empty,
                 };
                 var detail = state == "running" && !string.IsNullOrWhiteSpace(_message) ? _message : null;
@@ -415,6 +473,7 @@ else
     private string StepSummary => _status switch
     {
         ConversionStatus.Pending => "En attente de démarrage",
+        ConversionStatus.Failed when Refused => "Lecture refusée",
         ConversionStatus.Failed => $"Échec à l'étape {CurrentStepIndex + 1} sur {StepOrder.Length}",
         _ => $"Étape {CurrentStepIndex + 1} sur {StepOrder.Length}",
     };
@@ -423,26 +482,22 @@ else
     {
         get
         {
-            try
-            {
-                var s = System.Text.Json.JsonSerializer.Deserialize<ConversionSettings>(_conversion?.SettingsJson ?? "{}");
-                if (s is null)
-                {
-                    return null;
-                }
-                var parts = new List<string> { $"Clavier {UiFormat.Percent(s.KeyboardHeight * 100)}", $"seuil {s.Threshold}" };
-                if (s.Start is not null || s.End is not null)
-                {
-                    var from = s.Start is TimeSpan a ? UiFormat.Time(a.TotalSeconds) : "00:00";
-                    var to = s.End is TimeSpan b ? UiFormat.Time(b.TotalSeconds) : "fin";
-                    parts.Add($"{from} → {to}");
-                }
-                return string.Join(" · ", parts);
-            }
-            catch (System.Text.Json.JsonException)
+            if (Settings is not ConversionSettings s)
             {
                 return null;
             }
+            if (s.Engine == ReadingEngine.Bars)
+            {
+                return "Méthode Barres";
+            }
+            var parts = new List<string> { $"Clavier {UiFormat.Percent(s.KeyboardHeight * 100)}", $"seuil {s.Threshold}" };
+            if (s.Start is not null || s.End is not null)
+            {
+                var from = s.Start is TimeSpan a ? UiFormat.Time(a.TotalSeconds) : "00:00";
+                var to = s.End is TimeSpan b ? UiFormat.Time(b.TotalSeconds) : "fin";
+                parts.Add($"{from} → {to}");
+            }
+            return string.Join(" · ", parts);
         }
     }
 
@@ -496,6 +551,7 @@ else
         await Db.Entry(_conversion).ReloadAsync();
         _status = _conversion.Status;
         _percent = _status == ConversionStatus.Completed ? 100 : _percent;
+        LoadBarsReport();
     }
 
     private async Task OnProgressAsync(ConversionProgress progress)
@@ -526,6 +582,7 @@ else
                     await Db.Entry(_conversion).ReloadAsync();
                 }
 
+                LoadBarsReport();
                 StateHasChanged();
             });
 

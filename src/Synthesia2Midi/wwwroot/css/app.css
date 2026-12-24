@@ -239,6 +239,7 @@ body { margin: 0; font-family: var(--font-sans); font-size: 15px; line-height: 2
 .s2m-badge-running { background: var(--accent-soft); color: var(--accent); }
 .s2m-badge-done { background: var(--success-soft); color: var(--success); }
 .s2m-badge-failed { background: var(--danger-soft); color: var(--danger); }
+.s2m-badge-refused { background: var(--surface-sunken); color: var(--ink); }
 
 /* ---------- StepProgress ---------- */
 .s2m-steps { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-5); }
@@ -433,6 +434,14 @@ a.s2m-btn-ghost, a.s2m-btn-secondary { color: var(--ink); }
 .s2m-alert-title { margin: 0; font: 600 15px/22px var(--font-sans); color: var(--danger); }
 .s2m-alert-text { margin: 0; font: 400 15px/22px var(--font-sans); color: var(--ink); overflow-wrap: anywhere; }
 .s2m-alert-text a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+/* Refus du moteur « Barres » : une décision, pas une panne */
+.s2m-alert.is-refused { border-color: var(--line-strong); background: var(--surface-sunken); color: var(--ink-muted); }
+.s2m-alert.is-refused .s2m-alert-title { color: var(--ink); }
+
+/* Contrôle de la lecture (moteur « Barres ») */
+.s2m-report { display: flex; flex-direction: column; gap: var(--space-2); }
+.s2m-report-list { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); font: 400 15px/22px var(--font-sans); color: var(--ink); }
+.s2m-report-ok { margin: 0; display: flex; align-items: center; gap: var(--space-2); font: 400 15px/22px var(--font-sans); color: var(--success); }
 
 /* Partition (OpenSheetMusicDisplay) */
 .s2m-score-note { margin: 0; padding: var(--space-5) 0; text-align: center; font: italic 400 15px/20px var(--font-serif); color: var(--paper-muted); }

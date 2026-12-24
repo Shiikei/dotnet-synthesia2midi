@@ -96,7 +96,7 @@
         @if (VideoId is not null && _source == ConversionSource.Url)
         {
             <figure class="s2m-video">
-                <div class="s2m-video-frame is-draggable @(_playInline ? "is-playing" : null)" @ref="_frame">
+                <div class="s2m-video-frame @(IsBars ? null : "is-draggable") @(_playInline ? "is-playing" : null)" @ref="_frame">
                     @if (_playInline)
                     {
                         <iframe src="https://www.youtube-nocookie.com/embed/@VideoId?autoplay=1&rel=0"
@@ -112,9 +112,12 @@
                             <span class="s2m-video-chip">Image à @UiFormat.Time(_probeStart)</span>
                         }
                     }
-                    <div class="s2m-video-line" style="top: @UiFormat.Inv(_keyboardHeight * 100)%">
-                        <span class="s2m-video-line-tag"><Icon Name="piano" Size="14" />Clavier · <b class="is-mono">@UiFormat.Percent(_keyboardHeight * 100)</b></span>
-                    </div>
+                    @if (!IsBars)
+                    {
+                        <div class="s2m-video-line" style="top: @UiFormat.Inv(_keyboardHeight * 100)%">
+                            <span class="s2m-video-line-tag"><Icon Name="piano" Size="14" />Clavier · <b class="is-mono">@UiFormat.Percent(_keyboardHeight * 100)</b></span>
+                        </div>
+                    }
                 </div>
                 <figcaption class="s2m-video-meta">
                     <span class="s2m-video-title">@(_videoTitle ?? "Vidéo YouTube")</span>
@@ -144,14 +147,36 @@
                     <p class="s2m-field-hint">YouTube ne trouve pas cette vidéo : elle est peut-être privée ou supprimée.</p>
                 }
             </figure>
-            @ProbePanel
+            @if (!IsBars)
+            {
+                @ProbePanel
+            }
         }
-        else if (_source == ConversionSource.Upload)
+        else if (_source == ConversionSource.Upload && !IsBars)
         {
             @ProbePanel
         }
 
         <div class="s2m-stack">
+            <div class="s2m-field">
+                <div class="s2m-field-head"><span class="s2m-field-label" id="engine-label">Méthode de lecture</span></div>
+                <div class="s2m-seg" role="radiogroup" aria-labelledby="engine-label">
+                    <button type="button" role="radio" aria-checked="@Aria(!IsBars)" class="s2m-seg-opt @On(!IsBars)" @onclick="() => SetEngine(ReadingEngine.Keys)">
+                        <Icon Name="piano" Size="16" /><span>Touches</span>
+                    </button>
+                    <button type="button" role="radio" aria-checked="@Aria(IsBars)" class="s2m-seg-opt @On(IsBars)" @onclick="() => SetEngine(ReadingEngine.Bars)">
+                        <Icon Name="note" Size="16" /><span>Barres (à l'essai)</span>
+                    </button>
+                </div>
+                <p class="s2m-field-hint">
+                    @(IsBars
+                        ? "Suit les barres qui tombent. Rien à régler : le clavier est trouvé tout seul, la vidéo est lue en entier et toutes les notes vont sur une seule piste. Comptez 1 à 5 minutes."
+                        : "Suit les touches qui s'allument sur le clavier.")
+                </p>
+            </div>
+
+            @if (!IsBars)
+            {
             <div class="s2m-field @(_submitAttempted && TimeError is not null ? "is-invalid" : null)">
                 <div class="s2m-field-head">
                     <span class="s2m-field-label" id="range-label">Extrait</span>
@@ -227,6 +252,7 @@
                         : "Toutes les notes sur une seule piste.")
                 </p>
             </div>
+            }
 
             <div class="s2m-field">
                 <div class="s2m-field-head"><span class="s2m-field-label" id="tempo-label">Tempo</span></div>
@@ -239,7 +265,11 @@
                     </button>
                 </div>
                 <p class="s2m-field-hint">
-                    @(_detectTempo
+                    @(IsBars
+                        ? (_detectTempo
+                            ? "Le tempo estimé sert seulement à la partition. Le MIDI suit exactement la vidéo."
+                            : "La partition garde le tempo par défaut. Le MIDI suit exactement la vidéo.")
+                        : _detectTempo
                         ? "Le tempo est estimé à partir de l'écart entre les notes, puis écrit dans le MIDI."
                         : "Le MIDI garde le tempo par défaut.")
                 </p>
@@ -288,6 +318,9 @@
     private string? _videoChannel;
     private string? _metaForId;
 
+    private ReadingEngine _engine = ReadingEngine.Keys;
+    private bool IsBars => _engine == ReadingEngine.Bars;
+
     private double _keyboardHeight = 0.75;
     private int _threshold = 30;
     private bool _separateHands;
@@ -318,6 +351,11 @@
     {
         get
         {
+            // Barres : vidéo entière. Un début ou une fin mal saisis avant de changer de méthode ne bloquent rien.
+            if (IsBars)
+            {
+                return null;
+            }
             if (!UiFormat.TryParseTime(_startText, out var start))
             {
                 return "Début : écrivez un temps au format mm:ss, par exemple 00:06.";
@@ -371,10 +409,23 @@
     [JSInvokable]
     public Task SetKeyboardLine(double value) => InvokeAsync(() =>
     {
+        if (IsBars)
+        {
+            return; // la ligne n'est pas affichée, mais le cadre de la vidéo reste branché
+        }
         _keyboardHeight = Math.Clamp(Math.Round(value, 2), KbMin, KbMax);
         ScheduleProbe(TimeSpan.FromMilliseconds(350));
         StateHasChanged();
     });
+
+    private void SetEngine(ReadingEngine engine)
+    {
+        if (engine == ReadingEngine.Bars)
+        {
+            ResetProbe(); // le test sur un extrait ne concerne que les touches
+        }
+        _engine = engine;
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -407,6 +458,7 @@
             _threshold = Math.Clamp(settings.Threshold, ThMin, ThMax);
             _separateHands = settings.SeparateHandsByColor;
             _detectTempo = settings.DetectTempo;
+            _engine = settings.Engine == ReadingEngine.Bars ? ReadingEngine.Bars : ReadingEngine.Keys;
             _startText = UiFormat.TimeInput(settings.Start);
             _endText = UiFormat.TimeInput(settings.End);
         }
@@ -633,14 +685,19 @@
 
         _submitting = true;
 
-        UiFormat.TryParseTime(_startText, out var start);
-        UiFormat.TryParseTime(_endText, out var end);
+        double? start = null, end = null;
+        if (!IsBars)
+        {
+            UiFormat.TryParseTime(_startText, out start);
+            UiFormat.TryParseTime(_endText, out end);
+        }
 
         var settings = new ConversionSettings
         {
+            Engine = _engine,
             KeyboardHeight = _keyboardHeight,
             Threshold = _threshold,
-            SeparateHandsByColor = _separateHands,
+            SeparateHandsByColor = !IsBars && _separateHands,
             DetectTempo = _detectTempo,
             Start = start is double s ? TimeSpan.FromSeconds(s) : null,
             End = end is double en ? TimeSpan.FromSeconds(en) : null,

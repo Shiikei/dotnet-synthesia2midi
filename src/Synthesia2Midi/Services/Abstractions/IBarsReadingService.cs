@@ -15,10 +15,12 @@ public interface IBarsReadingService
 /// </summary>
 public sealed record BarsReading(string? MidiPath, string ReportPath, string? RefusalReason)
 {
-    /// Rapport JSON gardé avec la conversion (alertes, mesures), à côté du MIDI.
-    public const string ReportFileName = "barres_rapport.json";
-
     /// Début d'ErrorMessage pour un refus. Le statut enregistré reste Failed : une ancienne version
     /// de l'application ne saurait pas relire un statut inconnu, et n'ouvrirait plus l'historique.
     public const string RefusedPrefix = "[BARRES_REFUSED] ";
+
+    public static bool IsRefusal(string? errorMessage) => errorMessage?.StartsWith(RefusedPrefix, StringComparison.Ordinal) == true;
+
+    /// Le motif à afficher, sans le préfixe.
+    public static string? Reason(string? errorMessage) => IsRefusal(errorMessage) ? errorMessage![RefusedPrefix.Length..] : errorMessage;
 }

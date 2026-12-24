@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Melanchall.DryWetMidi.Common;
 using Melanchall.DryWetMidi.Core;
@@ -20,7 +19,6 @@ namespace Synthesia2Midi.Services;
 public partial class BarsReadingService(ILogger<BarsReadingService> logger) : IBarsReadingService
 {
     private const string Prefix = "lecture";
-    private const string RefusedStatus = "LECTURE RATEE";
 
     /// 5 fois la plus longue lecture mesurée (4 minutes). BARS_TIMEOUT_MINUTES le change.
     private const double DefaultTimeoutMinutes = 20;
@@ -37,20 +35,18 @@ public partial class BarsReadingService(ILogger<BarsReadingService> logger) : IB
             var (exitCode, output) = await RunAsync(videoPath, prefix, cancellationToken);
             logger.LogInformation("Lecture des barres : code {Code}. {Output}", exitCode, Tail(output));
 
-            using var report = ReadReport($"{prefix}_rapport.json", videoPath);
-            var status = report?.RootElement.TryGetProperty("statut", out var s) == true ? s.GetString() : null;
-
-            if (exitCode == 2 && report is not null && status == RefusedStatus)
+            var report = ReadReport($"{prefix}_rapport.json", videoPath);
+            if (exitCode == 2 && report?.Status == BarsReport.RefusedStatus)
             {
                 return new BarsReading(null, KeepReport(prefix, conversionDirectory), RefusalReason(report));
             }
 
             if (exitCode != 0)
             {
-                throw new InvalidOperationException($"La lecture des barres a échoué (code {exitCode}). {FailureDetail(output)}".TrimEnd());
+                throw new InvalidOperationException(FailureMessage(exitCode, output));
             }
 
-            if (report is null || status is not null)
+            if (report is null || report.Status is not null)
             {
                 throw new InvalidOperationException("La lecture des barres s'est terminée sans rapport valide. Aucun MIDI n'est donné.");
             }
@@ -119,41 +115,19 @@ public partial class BarsReadingService(ILogger<BarsReadingService> logger) : IB
             : TimeSpan.FromMinutes(DefaultTimeoutMinutes);
 
     /// Le rapport de cette exécution, ou null s'il manque, est illisible ou parle d'une autre vidéo.
-    private JsonDocument? ReadReport(string path, string videoPath)
+    private static BarsReport? ReadReport(string path, string videoPath)
     {
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
-        try
-        {
-            var report = JsonDocument.Parse(File.ReadAllText(path));
-            if (report.RootElement.ValueKind == JsonValueKind.Object
-                && report.RootElement.TryGetProperty("video", out var video) && video.GetString() == Path.GetFullPath(videoPath)
-                && report.RootElement.TryGetProperty("alertes", out var alerts) && alerts.ValueKind == JsonValueKind.Array)
-            {
-                return report;
-            }
-
-            report.Dispose();
-        }
-        catch (JsonException ex)
-        {
-            logger.LogWarning(ex, "Rapport de lecture illisible : {Path}", path);
-        }
-
-        return null;
+        var report = BarsReport.TryLoad(path);
+        return report?.Video == Path.GetFullPath(videoPath) ? report : null;
     }
 
-    private static string RefusalReason(JsonDocument report)
+    private static string RefusalReason(BarsReport report)
     {
-        var share = report.RootElement.GetProperty("alertes").EnumerateArray()
-            .Select(a => UnexplainedShare().Match(a.GetString() ?? string.Empty))
-            .FirstOrDefault(m => m.Success)?.Groups[1].Value;
-        return share is null
-            ? "Les barres de cette vidéo ne sont pas lisibles de façon fiable. Aucun MIDI n'a été créé."
-            : $"Les barres de cette vidéo ne sont pas lisibles de façon fiable : {share} % de ce qui tombe à l'écran ne correspond à aucune touche. Aucun MIDI n'a été créé.";
+        var share = report.Alerts.Select(a => UnexplainedShare().Match(a)).FirstOrDefault(m => m.Success)?.Groups[1].Value;
+        return (share is null
+            ? "Le moteur n'a pas su interpréter cette vidéo"
+            : $"Le moteur n'a pas su interpréter {share} % des lignes lues à l'écran")
+            + " : le résultat ne serait pas fiable. Aucun MIDI n'est disponible.";
     }
 
     [GeneratedRegex(@"^(\d+) % de lignes inexpliquees")]
@@ -179,16 +153,27 @@ public partial class BarsReadingService(ILogger<BarsReadingService> logger) : IB
 
     private static string KeepReport(string prefix, string conversionDirectory)
     {
-        var destination = Path.Combine(conversionDirectory, BarsReading.ReportFileName);
+        var destination = Path.Combine(conversionDirectory, BarsReport.FileName);
         File.Copy($"{prefix}_rapport.json", destination, overwrite: true);
         return destination;
     }
 
-    /// « ECHEC contact.py lecture de la video interrompue (…) » → la cause, sans le nom du script.
-    private static string FailureDetail(string output)
+    /// Cause affichée. Le détail technique (script, code de ffmpeg) reste dans le journal du serveur.
+    private static string FailureMessage(int exitCode, string output)
     {
-        var line = output.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("ECHEC ", StringComparison.Ordinal));
-        return line is null ? string.Empty : Tail(line["ECHEC ".Length..]);
+        (string Marker, string Text)[] causes =
+        [
+            ("lecture de la video interrompue", "La vidéo n'a pas pu être lue jusqu'au bout."),
+            ("video incomplete", "Le fichier vidéo est incomplet."),
+            ("video illisible", "Ce fichier n'est pas une vidéo lisible."),
+            ("aucune image dans ce fichier", "Ce fichier ne contient pas d'image."),
+            ("disque trop plein", "Le disque du serveur est trop plein pour lire cette vidéo."),
+            ("arrete par le systeme", "Le serveur a arrêté la lecture, sans doute par manque de mémoire."),
+            ("pas de clavier trouve", "Aucun clavier de piano n'a été trouvé dans cette vidéo."),
+            ("ECHEC vitesse {", "Aucune barre qui tombe n'a été trouvée dans cette vidéo."),
+        ];
+        var cause = causes.FirstOrDefault(c => output.Contains(c.Marker, StringComparison.Ordinal)).Text;
+        return cause ?? $"La lecture des barres a échoué (code {exitCode}).";
     }
 
     private static string Tail(string text) => text.Length <= 400 ? text : "…" + text[^400..];

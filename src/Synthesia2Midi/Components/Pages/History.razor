@@ -30,7 +30,7 @@ else
             var busy = InProgress(c);
             var title = string.IsNullOrWhiteSpace(c.Title) ? "Sans titre" : c.Title;
             <li class="s2m-hrow @(confirming ? "is-confirming" : null)" @key="c.Id">
-                <StatusBadge Status="c.Status" />
+                <StatusBadge Status="c.Status" Refused="BarsReading.IsRefusal(c.ErrorMessage)" />
                 <div class="s2m-hrow-main">
                     <a class="s2m-hrow-title" href="conversions/@c.Id">@title</a>
                     <span class="s2m-hrow-meta">
@@ -87,6 +87,10 @@ else
         try
         {
             var s = System.Text.Json.JsonSerializer.Deserialize<ConversionSettings>(c.SettingsJson);
+            if (s?.Engine == ReadingEngine.Bars)
+            {
+                return " · Méthode Barres";
+            }
             return s is null ? null : $" · Clavier {UiFormat.Percent(s.KeyboardHeight * 100)} · seuil {s.Threshold}";
         }
         catch (System.Text.Json.JsonException)

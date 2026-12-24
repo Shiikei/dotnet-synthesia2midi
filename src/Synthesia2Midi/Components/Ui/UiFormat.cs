@@ -102,24 +102,27 @@ public static class UiFormat
     /// Nombre pour un attribut HTML (point décimal, quelle que soit la culture).
     public static string Inv(double value) => value.ToString("0.####", CultureInfo.InvariantCulture);
 
-    public static string StatusKind(ConversionStatus status) => status switch
+    public static string StatusKind(ConversionStatus status, bool refused = false) => status switch
     {
+        ConversionStatus.Failed when refused => "refused",
         ConversionStatus.Pending => "queued",
         ConversionStatus.Completed => "done",
         ConversionStatus.Failed => "failed",
         _ => "running",
     };
 
-    public static string StatusLabel(ConversionStatus status) => status switch
+    public static string StatusLabel(ConversionStatus status, bool refused = false) => status switch
     {
+        ConversionStatus.Failed when refused => "Refusée",
         ConversionStatus.Pending => "En attente",
         ConversionStatus.Completed => "Terminée",
         ConversionStatus.Failed => "Échec",
         _ => "En cours",
     };
 
-    public static string StatusIcon(ConversionStatus status) => status switch
+    public static string StatusIcon(ConversionStatus status, bool refused = false) => status switch
     {
+        ConversionStatus.Failed when refused => "x",
         ConversionStatus.Pending => "clock",
         ConversionStatus.Completed => "check",
         ConversionStatus.Failed => "alert",
