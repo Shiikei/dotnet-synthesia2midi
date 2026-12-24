@@ -39,9 +39,19 @@ public class ConversionBackgroundService(
 
             try
             {
-                await RunPipelineAsync(conversion, services, stoppingToken);
-                conversion.Status = ConversionStatus.Completed;
-                conversion.CompletedAt = DateTime.UtcNow;
+                var refusal = await RunPipelineAsync(conversion, services, stoppingToken);
+                if (refusal is null)
+                {
+                    conversion.Status = ConversionStatus.Completed;
+                    conversion.CompletedAt = DateTime.UtcNow;
+                }
+                else
+                {
+                    // Refus du moteur « Barres » : enregistré comme un échec (voir BarsReading.RefusedPrefix).
+                    logger.LogInformation("Conversion {Id} refusée : {Reason}", conversionId, refusal);
+                    conversion.Status = ConversionStatus.Failed;
+                    conversion.ErrorMessage = BarsReading.RefusedPrefix + refusal;
+                }
             }
             catch (Exception ex)
             {
@@ -62,7 +72,9 @@ public class ConversionBackgroundService(
         }
     }
 
-    private async Task RunPipelineAsync(Conversion conversion, IServiceProvider services, CancellationToken ct)
+    /// Renvoie null si la conversion a produit ses fichiers, ou le motif d'un refus (aucun fichier à donner).
+    /// Tout le reste est un échec technique, levé en exception.
+    private async Task<string?> RunPipelineAsync(Conversion conversion, IServiceProvider services, CancellationToken ct)
     {
         var db = services.GetRequiredService<AppDbContext>();
         var videoAcquisition = services.GetRequiredService<IVideoAcquisitionService>();
@@ -103,6 +115,11 @@ public class ConversionBackgroundService(
         else
         {
             throw new InvalidOperationException("Aucune source vidéo valide (ni URL, ni fichier uploadé introuvable).");
+        }
+
+        if (settings.Engine == ReadingEngine.Bars)
+        {
+            return await RunBarsPipelineAsync(conversion, settings, videoPath, workDir, services, ct);
         }
 
         // 2. Décodage ffmpeg → lignes de pixels (matérialisées en mémoire : ~largeur×3 octets
@@ -151,11 +168,55 @@ public class ConversionBackgroundService(
         conversion.MidiFilePath = await midiWriter.WriteAsync(noteEvents, bpm, midiPath, conversion.Title, ct);
         await db.SaveChangesAsync(ct);
 
-        // 6. Partition (MuseScore headless) — best-effort, cf. commentaire de classe.
+        // 6. Partition.
+        await RenderSheetMusicAsync(conversion, conversion.MidiFilePath, workDir, sheetMusic, ct);
+        return null;
+    }
+
+    /// <summary>
+    /// Moteur « Barres » : les scripts Python lisent toute la vidéo et écrivent le MIDI, donné tel quel.
+    /// Le tempo et le recalage sur les temps ne servent qu'à la partition, sur une copie : les instants
+    /// du MIDI téléchargé restent ceux de la vidéo.
+    /// </summary>
+    private async Task<string?> RunBarsPipelineAsync(
+        Conversion conversion, ConversionSettings settings, string videoPath, string workDir, IServiceProvider services, CancellationToken ct)
+    {
+        await ReportProgressAsync(conversion.Id, ConversionStatus.Analyzing, 30, "Lecture des barres (1 à 5 minutes)…", ct);
+        var reading = await services.GetRequiredService<IBarsReadingService>().ReadAsync(videoPath, workDir, ct);
+        if (reading.MidiPath is null)
+        {
+            return reading.RefusalReason ?? "La lecture a été refusée.";
+        }
+
+        await ReportProgressAsync(conversion.Id, ConversionStatus.WritingMidi, 75, "Écriture du fichier MIDI…", ct);
+        conversion.MidiFilePath = reading.MidiPath;
+        await services.GetRequiredService<AppDbContext>().SaveChangesAsync(ct);
+
+        try
+        {
+            var noteEvents = MidiNoteReader.Read(reading.MidiPath);
+            var bpm = settings.DetectTempo ? services.GetRequiredService<IKeyboardAnalysisService>().EstimateBpm(noteEvents) : 120;
+            var aligned = BeatGridAligner.AlignToFirstBeat(noteEvents, bpm, settings.DetectTempo).ToList();
+            var scoreMidiPath = await services.GetRequiredService<IMidiWriterService>()
+                .WriteAsync(aligned, bpm, Path.Combine(workDir, "partition.mid"), conversion.Title, ct);
+            await RenderSheetMusicAsync(conversion, scoreMidiPath, workDir, services.GetRequiredService<ISheetMusicService>(), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Préparation de la partition impossible pour la conversion {Id} — le MIDI reste téléchargeable.", conversion.Id);
+        }
+
+        return null;
+    }
+
+    /// Partition (MuseScore headless) — best-effort, cf. commentaire de classe.
+    private async Task RenderSheetMusicAsync(
+        Conversion conversion, string midiPath, string workDir, ISheetMusicService sheetMusic, CancellationToken ct)
+    {
         await ReportProgressAsync(conversion.Id, ConversionStatus.RenderingSheetMusic, 90, "Génération de la partition…", ct);
         try
         {
-            var (musicXmlPath, pdfPath) = await sheetMusic.RenderAsync(conversion.MidiFilePath, workDir, ct);
+            var (musicXmlPath, pdfPath) = await sheetMusic.RenderAsync(midiPath, workDir, ct);
             conversion.MusicXmlFilePath = musicXmlPath;
             conversion.PdfFilePath = pdfPath;
         }
