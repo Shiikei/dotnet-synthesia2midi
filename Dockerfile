@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- Build ----
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY src/Synthesia2Midi/*.csproj ./Synthesia2Midi/
 RUN dotnet restore ./Synthesia2Midi/Synthesia2Midi.csproj
@@ -9,7 +9,9 @@ COPY src/Synthesia2Midi/. ./Synthesia2Midi/
 RUN dotnet publish ./Synthesia2Midi/Synthesia2Midi.csproj -c Release -o /app/publish
 
 # ---- Runtime ----
-FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS runtime
+# Ubuntu 24.04 (noble) : Microsoft ne publie plus d'image Debian pour .NET 10. ffmpeg passe donc
+# de la version 5.1 à la 6.1 ; la lecture des barres a été recontrôlée avec (voir lecture/).
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS runtime
 WORKDIR /app
 
 # ffmpeg (décodage frames) + yt-dlp (téléchargement) + xvfb (display virtuel pour MuseScore headless)
