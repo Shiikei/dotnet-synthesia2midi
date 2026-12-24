@@ -112,13 +112,13 @@ app.MapGet("/api/preview/{key}/frame.jpg", (string key, ThresholdPreviewService 
 // Essais du mode « Barres » sans passer par l'écran. Fermé par défaut ; À RETIRER avant la mise en service.
 if (Environment.GetEnvironmentVariable("BARS_TEST_ENDPOINT") == "1")
 {
-    app.MapPost("/api/test/conversions", async (string path, Synthesia2Midi.Models.ReadingEngine engine, AppDbContext db, ConversionQueue queue) =>
+    app.MapPost("/api/test/conversions", async (string path, Synthesia2Midi.Models.ConversionSettings settings, AppDbContext db, ConversionQueue queue) =>
     {
         var conversion = new Synthesia2Midi.Data.Entities.Conversion
         {
             SourceFileName = path,
             Title = Path.GetFileNameWithoutExtension(path),
-            SettingsJson = System.Text.Json.JsonSerializer.Serialize(new Synthesia2Midi.Models.ConversionSettings { Engine = engine }),
+            SettingsJson = System.Text.Json.JsonSerializer.Serialize(settings),
         };
         db.Conversions.Add(conversion);
         await db.SaveChangesAsync();
