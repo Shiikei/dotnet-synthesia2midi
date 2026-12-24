@@ -3,13 +3,14 @@
 import sys, json, subprocess, numpy as np
 import os;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from noter import midi
+from video import fini
 W = 1280; NF = 3; DUR = 32.
 def fenetre(F, fps, T0, S, X, y0, h):        # signal moyen (Y, U, V) des touches jouees, -0,35 a +0,35 s autour du contact attendu
     n0 = int(round(T0 * fps)); p = subprocess.Popen(['ffmpeg', '-v', 'error', '-ss', '%.5f' % max(0, (n0 - .4) / fps), '-t', '%.3f' % DUR, '-i', F, '-vf', 'scale=1280:-2,crop=iw:%d:0:%d,format=yuv444p' % (h, y0), '-vsync', '0', '-f', 'rawvideo', '-'], stdout=subprocess.PIPE)
     R = [[] for _ in S]; k = 0
     while True:
         b = p.stdout.read(3 * W * h)
-        if len(b) < 3 * W * h: break
+        if len(b) < 3 * W * h: fini(p, 'contact'); break
         a = np.frombuffer(b, np.uint8).reshape(3, h, W).mean(1); t = (n0 + k) / fps; k += 1
         for j, (c, x) in enumerate(zip(S, X)):
             if abs(t - c) <= .42: R[j].append((t - c, a[:, x - 3:x + 4].mean(1)))

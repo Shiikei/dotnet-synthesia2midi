@@ -6,8 +6,9 @@
 import sys,json,subprocess,numpy as np
 import os;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from noter import midi
+from video import infos,lire
 SR=11025;N=4096;HA=(0,12,19,24,28,31,34,36)
-def son(F): return np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',F,'-vn','-ac','1','-ar',str(SR),'-f','s16le','-'],capture_output=True).stdout,np.int16).astype(np.float32)/32768
+def son(F): return np.frombuffer(lire(['ffmpeg','-v','error','-i',F,'-vn','-ac','1','-ar',str(SR),'-f','s16le','-'],'son') if infos(F,'codec_type','a:0') else b'',np.int16).astype(np.float32)/32768
 def retard(a,A):
     H=55;M=256;k=(len(a)-M)//H;w=np.hanning(M);E=np.zeros(k);old=None
     for i in range(0,k,4000):

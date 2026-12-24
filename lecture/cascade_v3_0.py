@@ -1,3 +1,4 @@
+# v3.0.1 (2026-12-24) = v3.0, memes notes : R et P sur disque, lecture interrompue = erreur, mise a l'echelle si la video ne fait pas 1280 px de large
 # v3.0 (2026-12-24) = v2.9 + touches noires mal reperees (Fairy Tail : aucune noire lue) :
 #   - si la largeur des noires s'appuie sur moins de 60 lignes, elle est cherchee jusqu'a 0,3 touche de la frontiere des blanches (une noire est souvent dessinee decalee)
 #   - une noire trop rare pour etre apprise prend le repere de sa propre barre, si celle-ci est stable sur 8 lignes (Take On Me, La#1 et La#2 joues une fois) ; NR_=0 : coupe
@@ -53,9 +54,10 @@
 #  3. un creux interne ne cree ni ne coupe jamais une note
 #  4. repetition = toute la largeur s'eteint (gauche, centre, droite)
 # Variables : F, FPS, VP (px/image), KEYS (json de casc.keygrid), OUT (prefixe), CACHE (piano roll, facultatif)
-import os, sys, json, struct, subprocess, collections
+import os, sys, json, struct, subprocess, collections, tempfile, shutil
 import numpy as np
 import casc
+from video import travail, fini
 F = os.environ['F']; FPS = casc.FPS; STEP = casc.STEP; YB = casc.YBOT; W = casc.W; v = casc.VP * FPS
 OUT = os.environ['OUT']; CACHE = os.environ.get('CACHE', ''); BAND = 300
 TOL = float(os.environ.get('TOL', '3')); HALO = os.environ.get('HALO', '1') == '1'; MINL = int(os.environ.get('MINL', '4')); FLOOR = 45.
@@ -115,17 +117,22 @@ def grille():                       # casc.keygrid, mais les blanches sont numer
     out = {'ww': w, 'keys': [[k[0], k[1], i - c0 + off] for i, k in enumerate(keys)]}
     json.dump(out, open(KEYS, 'w')); return out
 
+def disque(t, forme=None):          # grand tableau sur disque plutot qu'en memoire (fichier sans nom, efface tout seul) : memes valeurs, mais le systeme peut liberer la memoire
+    f = tempfile.TemporaryFile(dir=os.path.dirname(os.path.abspath(OUT)))
+    return f if forme is None else np.asarray(np.memmap(f, t, 'w+', shape=forme))
 def roll():
     if CACHE and os.path.exists(CACHE): z = np.load(CACHE); return z['r'], z['t']
     half = YB / v + .15; D = BAND / v; y0 = (YB - BAND) // 2
     dur = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', F], capture_output=True, text=True).stdout)
-    p = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', F, '-vf', 'select=not(mod(n\\,%d)),format=gray,crop=%d:%d:0:0' % (STEP, W, YB),
+    besoin = 3 * W * v * dur; libre_ = shutil.disk_usage(os.path.dirname(os.path.abspath(OUT))).free          # R : 1 octet par pixel, P : 2
+    if libre_ < besoin + 2e8: sys.exit('disque trop plein : %d Mo libres, %d Mo necessaires' % (libre_ / 1e6, (besoin + 2e8) / 1e6))
+    p = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', F, '-vf', 'select=not(mod(n\\,%d)),%sformat=gray,crop=%d:%d:0:0' % (STEP, travail(F)[1], W, YB),
                           '-vsync', '0', '-f', 'rawvideo', '-'], stdout=subprocess.PIPE)
-    buf = collections.deque(); n = 0; T = -(YB - y0 - BAND + 1) / v; R = []; tm = []
+    buf = collections.deque(); n = 0; T = -(YB - y0 - BAND + 1) / v; R = disque(np.uint8); tm = []
     while T + half < dur:
         while not buf or buf[-1][0] < T + half:
             b = p.stdout.read(YB * W)
-            if len(b) < YB * W: break
+            if len(b) < YB * W: fini(p, 'cascade'); break       # plus rien a lire : fin de la video, ou ffmpeg arrete en route
             buf.append((n * STEP / FPS, image(n * STEP, np.frombuffer(b, np.uint8).reshape(YB, W)))); n += 1
         while buf and buf[0][0] < T - half: buf.popleft()
         if len(buf) < 10: break
@@ -134,15 +141,15 @@ def roll():
             for t, f in buf:
                 s = y + v * (t - T)
                 if 0 <= s <= YB - 1: a = int(s); g = s - a; l.append(f[a] * (1 - g) + f[min(a + 1, YB - 1)] * g)
-            R.append(np.median(np.array(l, np.float32), axis=0).clip(0, 255).astype(np.uint8) if len(l) >= 8 else np.zeros(W, np.uint8)); tm.append(T + (YB - y) / v)
+            R.write((np.median(np.array(l, np.float32), axis=0).clip(0, 255).astype(np.uint8) if len(l) >= 8 else np.zeros(W, np.uint8)).tobytes()); tm.append(T + (YB - y) / v)
         T += D
-    p.kill(); R = np.array(R); tm = np.array(tm)
+    p.kill(); R.flush(); R = np.asarray(np.memmap(R, np.uint8, 'r', shape=(len(tm), W))); tm = np.array(tm)
     if CACHE: np.savez(CACHE, r=R, t=tm)
     return R, tm
 
 R, tm = roll(); NR = len(R)
 k3 = np.ones(3, np.float32) / 3
-P = np.zeros(R.shape, np.float16)                       # lissage 3 px x 3 lignes, par blocs (memoire)
+P = disque(np.float16, R.shape)                       # lissage 3 px x 3 lignes, par blocs (memoire)
 for a_ in range(0, NR, 2000):
     i0, i1 = max(0, a_ - 1), min(NR, a_ + 2001); q = R[i0:i1].astype(np.float32)
     q = (np.pad(q, ((0, 0), (1, 0)))[:, :-1] + q + np.pad(q, ((0, 0), (0, 1)))[:, 1:]) / 3

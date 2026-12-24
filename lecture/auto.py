@@ -2,6 +2,7 @@
 #   python3 auto.py <video> <prefixe de sortie>        (1 a 3 min ; numpy et ffmpeg requis ; les scripts voisins sont cherches a cote de celui-ci)
 #   <prefixe>.mid : lecture brute | <prefixe>_auto.mid : cale sur l'allumage des touches | <prefixe>_auto_filtre.mid : sans les fausses noires de flammes.py
 #   <prefixe>_rapport.json : toutes les mesures et les alertes. L'octave est controlee par le son, jamais corrigee.
+# v3.0.1 (2026-12-24) : memes notes que la v3.0. Grands tableaux sur disque (moins de memoire), lecture interrompue = erreur, videos d'une autre largeur que 1280 px mises a l'echelle (video.py)
 # v3.0 (2026-12-24) : cascade_v3_0.py (touches noires decalees ou rares, La0 a Si0) ; cle barres_sans_note du rapport : barres nettes qui n'ont donne aucune note, clavier visible ; 3 passages ou plus au meme endroit (0,5 s d'ecart au moins) = alerte
 # v2.9 (2026-12-23) : cascade_v2_9.py (silence d'une ligne) ; visible.py retire les notes attaquees quand le clavier n'est pas a l'ecran (cle visible du rapport ; <prefixe>.mid les garde)
 # v2.8 (2026-12-23) : cascade_v2_8.py ; le rapport liste les silences courts coupes et refuses (cle silences_courts)
@@ -9,7 +10,7 @@ import sys,json,subprocess,os,time,re
 T=os.path.dirname(os.path.abspath(__file__))+'/';F,n=sys.argv[1:3];E=dict(os.environ,PYTHONDONTWRITEBYTECODE='1',PYTHONPATH=os.pathsep.join([T]+[x for x in [os.environ.get('PYTHONPATH')] if x]));t0=time.time();A=[]
 def go(s,*a,**k):
     r=subprocess.run(['python3',T+s,*map(str,a)],capture_output=True,text=True,env=dict(E,**{x:str(y) for x,y in k.items()}))
-    if r.returncode:print('ECHEC',s,(r.stdout+r.stderr)[-400:]);sys.exit(1)
+    if r.returncode:print('ECHEC',s,'arrete par le systeme (signal %d, memoire insuffisante ?)'%-r.returncode if r.returncode<0 else (r.stdout+r.stderr).strip()[-400:]);sys.exit(1)
     return r.stdout.strip().split('\n')
 v=json.loads(go('vitesse.py',F,'--sauts')[-1])
 if not v['vp']:print('ECHEC vitesse',v);sys.exit(1)

@@ -4,6 +4,7 @@
 #   (separations cachees par une main : tolerees), puis motif 2-3 des noires pour nommer les touches.
 #   complet = 52 blanches a partir d'un La : octaves certaines. Sinon le do le plus proche du centre est suppose etre le do central.
 import sys, json, subprocess, numpy as np
+from video import lire
 NOIRE = (0, 1, 3, 4, 5)
 def contraste(r):                    # separation = trait sombre et fin entre deux zones plus claires
     r = np.convolve(np.pad(r.astype(float), 8, 'edge'), [.25, .5, .25], 'same'); n = len(r); i = np.arange(8, n - 8)
@@ -90,7 +91,7 @@ def images(F, n=41):
     j = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', F], capture_output=True, text=True).stdout)
     s = j['streams'][0]; d = float(j['format']['duration']); H = int(round(s['height'] * 1280 / s['width'] / 2) * 2); L = []
     for T in np.linspace(.05, .93, n) * d:
-        p = subprocess.run(['ffmpeg', '-v', 'error', '-ss', '%.2f' % T, '-i', F, '-frames:v', '1', '-vf', 'scale=1280:%d,format=gray' % H, '-f', 'rawvideo', '-'], capture_output=True).stdout
+        p = lire(['ffmpeg', '-v', 'error', '-ss', '%.2f' % T, '-i', F, '-frames:v', '1', '-vf', 'scale=1280:%d,format=gray' % H, '-f', 'rawvideo', '-'], 'clavier')
         if len(p) == 1280 * H: L.append(np.frombuffer(p, np.uint8).reshape(H, 1280))
     a = np.sort(np.array(L), axis=0); return a[len(a) // 2].astype(np.float32), a[int(.75 * len(a))].astype(np.float32)
 if __name__ == '__main__':

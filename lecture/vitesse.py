@@ -3,11 +3,12 @@
 #   vp = px/image a donner a cascade (VP) ; fiable = au moins 8 passages sur 12 d'accord a 0,4 %
 #   --sauts : lit toute la video (30 a 60 s de calcul) et cherche les images manquantes. Doctor Doom : 1 image manque toutes les 24.
 import sys, json, subprocess, collections, numpy as np
+from video import travail, fini, lire
 NX = 160; DUR = 2.0; NS = 12
 def probe(F):
     j = json.loads(subprocess.run(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=width,height,r_frame_rate:format=duration','-of','json',F],capture_output=True,text=True).stdout)
-    s = j['streams'][0]; a, b = map(int, s['r_frame_rate'].split('/')); return s['width'], s['height'], a / b, float(j['format']['duration'])
-def flux(F, h, y0, *pos): return ['ffmpeg','-v','error',*pos,'-i',F,'-vf','format=gray,crop=iw:%d:0:%d,scale=%d:%d:flags=area' % (h, y0, NX, h),'-vsync','0','-f','rawvideo','-']
+    s = j['streams'][0]; a, b = map(int, s['r_frame_rate'].split('/')); return 1280, travail(F)[0], a / b, float(j['format']['duration'])
+def flux(F, h, y0, *pos): return ['ffmpeg','-v','error',*pos,'-i',F,'-vf',travail(F)[1]+'format=gray,crop=iw:%d:0:%d,scale=%d:%d:flags=area' % (h, y0, NX, h),'-vsync','0','-f','rawvideo','-']
 def bords(a, med):                   # bords horizontaux de ce qui bouge, parties fixes retirees
     d = a - med; d = d[:, 2:] - d[:, :-2]; d[abs(d) < 6] = 0; return np.clip(d, -40, 40, out=d)
 def correl(a, fps):                  # c[k][s] : ressemblance entre images distantes de k, decalees de s px vers le bas
@@ -42,7 +43,7 @@ def fin(c, v, fps, seuil):           # affine avec des ecarts de plus en plus gr
 def mesure(F, detail=False):
     W, H, fps, dur = probe(F); y0 = int(.03 * H); h = int(.45 * H) - y0; C = []
     for T in np.linspace(.06, .92, NS) * dur:
-        p = subprocess.run(flux(F, h, y0, '-ss', '%.3f' % T, '-t', '%.3f' % DUR), capture_output=True).stdout; n = len(p) // (h * NX)
+        p = lire(flux(F, h, y0, '-ss', '%.3f' % T, '-t', '%.3f' % DUR), 'vitesse'); n = len(p) // (h * NX)
         if n < .6 * DUR * fps: continue
         c = correl(np.frombuffer(p[:n * h * NX], np.uint8).reshape(n, h, NX), fps)
         if c is not None: C.append((T, c))
@@ -63,6 +64,7 @@ def sauts(F, v):                     # pas de chaque image en multiples de v : 2
         i = int(np.floor(s)); g = s - i; f = lambda i: float((x[:len(x) - i] * y[i:]).sum()); return f(i) * (1 - g) + f(i + 1) * g
     while True:
         b = p.stdout.read(B * h * NX); k = len(b) // (h * NX)
+        if len(b) < B * h * NX: fini(p, 'sauts')
         if k < 3: break
         a = np.frombuffer(b[:k * h * NX], np.uint8).reshape(k, h, NX).astype(np.float32); d = bords(a, np.median(a, axis=0)); b0 = n
         if reste is not None: d = np.concatenate([reste, d]); b0 = n - len(reste)
