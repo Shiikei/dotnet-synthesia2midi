@@ -16,7 +16,7 @@ public static partial class BarsText
         (RemovedNotes(), "$1 notes retirées, car le clavier n'était pas à l'écran à ce moment-là."),
         (KeptNotes(), "$1 notes gardées alors que le clavier semblait absent de l'image : à vérifier."),
         (SuspectBlackKeys(), "$1 touches noires peut-être fausses, à cause de flammes ou de halos. Elles sont restées dans le MIDI."),
-        (MissingFrames(), "Il manque 1 image toutes les $1 dans la vidéo : le rythme peut être un peu irrégulier."),
+        (BarJumps(), "Les barres font un saut toutes les $1 images. Le calage des notes peut être moins précis."),
         (OctaveShift(), "D'après le son, les notes seraient décalées de $1 demi-tons (12 = une octave)."),
         (LightBackground(), "Fond clair retiré avant la lecture."),
         (Exact("decor changeant"), "Le décor derrière les barres change pendant la vidéo : quelques notes peuvent manquer."),
@@ -57,7 +57,7 @@ public static partial class BarsText
     private static partial Regex SuspectBlackKeys();
 
     [GeneratedRegex(@"^il manque 1 image toutes les (\d+)$")]
-    private static partial Regex MissingFrames();
+    private static partial Regex BarJumps();
 
     [GeneratedRegex(@"^OCTAVE : le son indique ([+-]\d+) demi-tons$")]
     private static partial Regex OctaveShift();

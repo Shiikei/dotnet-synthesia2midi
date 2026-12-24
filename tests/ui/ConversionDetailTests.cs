@@ -49,6 +49,7 @@ public sealed class ConversionDetailTests : TestContext
     [Theory]
     [InlineData("""{"video":"/v.mp4","alertes":["11 % de lignes inexpliquees","contact a verifier","8 notes retirees, clavier absent"]}""", 3, null)]
     [InlineData("""{"video":"/v.mp4","alertes":["alerte inconnue"]}""", 1, "alerte inconnue")]
+    [InlineData("""{"video":"/v.mp4","alertes":["il manque 1 image toutes les 24"]}""", 1, "Les barres font un saut toutes les 24 images")]
     [InlineData("""{"video":"/v.mp4","alertes":[]}""", 0, "Aucune alerte")]
     [InlineData("""{"video":"/v.mp4","alertes":[42]}""", 0, "Rapport indisponible")]
     [InlineData("""{"video":"/v.mp4","alertes":""", 0, "Rapport indisponible")]
