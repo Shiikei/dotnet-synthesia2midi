@@ -46,6 +46,12 @@ RUN wget -q -O /tmp/musescore.AppImage "$MUSESCORE_APPIMAGE_URL" \
     && ln -s /opt/musescore/AppRun /usr/local/bin/mscore4 \
     && rm /tmp/musescore.AppImage
 
+# --- Lecture des barres (mode « Barres ») : scripts Python du dossier lecture/ ---
+# numpy dans sa propre couche, après MuseScore : changer sa version ne fait pas retélécharger
+# MuseScore. Version figée : c'est celle avec laquelle les scripts ont été validés.
+RUN pip3 install --break-system-packages --no-cache-dir numpy==2.4.6
+COPY lecture/ /app/lecture/
+
 COPY --from=build /app/publish .
 
 ENV DATA_DIR=/data
